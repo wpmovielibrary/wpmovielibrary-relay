@@ -23,6 +23,12 @@ return [
 		'configuration' => 7 * DAY_IN_SECONDS,
 	],
 
+	// Cache files older than this are removed, even when kept as a
+	// fallback for TMDb outages; the cache is also trimmed to its size
+	// limit, in megabytes (0: no limit).
+	'cache_max_age' => 30 * DAY_IN_SECONDS,
+	'cache_max_mb'  => 50,
+
 	// Requests allowed per client IP address. IP addresses are never
 	// stored: counters use a hash salted with a key renewed every day.
 	'rate_limit' => [

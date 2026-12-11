@@ -10,11 +10,14 @@ fetch movie data from TMDb without each site registering its own API key.
   readme, as WordPress.org requires for external services).
 - `/stats?token=...`: usage statistics (`&format=json` for JSON).
 
-No framework, no Composer. PHP 8.1+ with `curl` and `pdo_sqlite`.
+No framework, no Composer, no database server. PHP 8.1+ with `curl`,
+`pdo_sqlite` and `zlib`.
 
 ## What it stores
 
-- TMDb responses, cached on disk (`storage/cache`), 1 to 7 days.
+- TMDb responses, gzipped on disk (`storage/cache`), fresh for 1 to 7 days,
+  then kept as a fallback for TMDb outages until `cache_max_age` (30 days).
+  The cache is trimmed to `cache_max_mb` (50 MB).
 - Usage statistics in SQLite (`storage/relay.sqlite`): per site URL (taken
   from the User-Agent WordPress sends), WordPress and plugin versions, first
   and last day of use, request counts per day. Daily rows are purged after
@@ -35,6 +38,23 @@ Keep `/privacy` in line with any change here.
    `contact_email`. `chmod 600 config.php`.
 4. Make `storage/` writable by PHP.
 5. Enable HTTPS (Let's Encrypt).
+
+### OVH shared hosting (FTP only)
+
+1. In the OVH manager, *Multisite*: add `api.wplibraries.com` with the root
+   folder `relay/public`, and tick SSL (Let's Encrypt). Set PHP 8.x in
+   `.ovhconfig` or the manager.
+2. Upload by FTP into `relay/`: `public/`, `src/`, `config.sample.php` and
+   your `config.php`. No `tests/`, no `.git`.
+3. `relay/storage/` is created on the first request (OVH runs PHP as the
+   FTP user, so it can write there).
+4. Check `https://api.wplibraries.com/`, `/privacy`,
+   `/api/movie/550` and `/stats?token=...`.
+
+The disk quota of small plans is the limit to watch: keep `cache_max_mb`
+well under it.
+
+### Other servers
 
 Apache uses `public/.htaccess`. With nginx:
 
@@ -64,5 +84,5 @@ define( 'WPMOLY_API_RELAY_URL', 'http://127.0.0.1:8791/api' );
 ## Tests
 
 `tests/run.sh` starts the relay against a fake TMDb (no network, no key) and
-checks routes, cache, errors, rate limiting, statistics and that no IP
-address is stored.
+checks routes, cache, compression and purge, errors, rate limiting,
+statistics and that no IP address is stored.

@@ -27,8 +27,8 @@ final class Upstream {
 		$ttl  = $this->config['ttl'][ $kind ] ?? $this->config['ttl']['default'];
 
 		if ( $file && is_file( $file ) && filemtime( $file ) > time() - $ttl ) {
-			$body = file_get_contents( $file );
-			if ( false !== $body )
+			$body = $this->read( $file );
+			if ( null !== $body )
 				return [ 200, $body, false ];
 		}
 
@@ -52,20 +52,69 @@ final class Upstream {
 		$body   = curl_exec( $ch );
 		$status = (int) curl_getinfo( $ch, CURLINFO_RESPONSE_CODE );
 		$error  = curl_error( $ch );
-		curl_close( $ch );
 
 		if ( false === $body || 0 === $status ) {
 			error_log( "wpmoly-relay: upstream error on {$path}: {$error}" );
 			// Serve a stale copy rather than nothing
-			if ( $file && is_file( $file ) )
-				return [ 200, file_get_contents( $file ), false ];
+			$stale = $file && is_file( $file ) ? $this->read( $file ) : null;
+			if ( null !== $stale )
+				return [ 200, $stale, false ];
 			return [ 502, Relay::error_json( 502, 'TMDb could not be reached, please try again later.' ), true ];
 		}
 
-		if ( 200 === $status && null !== json_decode( $body ) && $file )
+		if ( 200 === $status && null !== json_decode( $body ) && $file ) {
 			$this->write( $file, $body );
+			if ( 1 === mt_rand( 1, 200 ) )
+				$this->purge();
+		}
 
 		return [ $status, $body, true ];
+	}
+
+	/**
+	 * Remove old cache files, then the oldest ones while the cache is
+	 * over its size limit. Small shared hostings have small disk quotas.
+	 *
+	 * @return array [ files left, bytes left ]
+	 */
+	public function purge() {
+
+		if ( ! is_dir( $this->cache_dir ) )
+			return [ 0, 0 ];
+
+		$max_age = (int) ( $this->config['cache_max_age'] ?? 30 * 86400 );
+		$max_mb  = (int) ( $this->config['cache_max_mb'] ?? 0 );
+		$now     = time();
+		$files   = [];
+		$total   = 0;
+
+		foreach ( glob( $this->cache_dir . '/*/*' ) ?: [] as $path ) {
+			$mtime = @filemtime( $path );
+			if ( false === $mtime )
+				continue;
+			// Leftover temporary files from interrupted writes
+			$is_tmp = str_ends_with( $path, '.tmp' );
+			if ( ( $is_tmp && $mtime < $now - 3600 ) || ( ! $is_tmp && $mtime < $now - $max_age ) ) {
+				@unlink( $path );
+				continue;
+			}
+			$size     = (int) @filesize( $path );
+			$files[]  = [ $mtime, $size, $path ];
+			$total   += $size;
+		}
+
+		if ( $max_mb > 0 && $total > $max_mb * 1048576 ) {
+			// Oldest first, down to 80% of the limit
+			sort( $files );
+			$target = (int) ( $max_mb * 1048576 * 0.8 );
+			while ( $files && $total > $target ) {
+				[ , $size, $path ] = array_shift( $files );
+				if ( @unlink( $path ) )
+					$total -= $size;
+			}
+		}
+
+		return [ count( $files ), $total ];
 	}
 
 	private function cache_file( $path, array $params ) {
@@ -75,7 +124,18 @@ final class Upstream {
 
 		$key = sha1( $path . '?' . http_build_query( $params ) );
 
-		return $this->cache_dir . '/' . substr( $key, 0, 2 ) . '/' . $key . '.json';
+		return $this->cache_dir . '/' . substr( $key, 0, 2 ) . '/' . $key . '.json.gz';
+	}
+
+	private function read( $file ) {
+
+		$data = @file_get_contents( $file );
+		if ( false === $data )
+			return null;
+
+		$body = @gzdecode( $data );
+
+		return false === $body ? null : $body;
 	}
 
 	private function write( $file, $body ) {
@@ -86,7 +146,8 @@ final class Upstream {
 
 		// Atomic replace, so readers never see a partial file
 		$tmp = $file . '.' . bin2hex( random_bytes( 4 ) ) . '.tmp';
-		if ( false !== @file_put_contents( $tmp, $body ) )
+		// JSON compresses about tenfold
+		if ( false !== @file_put_contents( $tmp, gzencode( $body, 6 ) ) )
 			@rename( $tmp, $file );
 	}
 }

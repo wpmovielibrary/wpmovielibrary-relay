@@ -60,5 +60,11 @@ n=0; for i in $(seq 1 45); do c=$(curl -s -o /dev/null -w '%{http_code}' http://
 # No IP address in the database
 if strings storage-test/relay.sqlite* 2>/dev/null | grep -q '127\.0\.0\.1'; then echo "FAIL ip stored"; FAIL=1; else echo "ok   no ip stored"; fi
 
+# Cache files are compressed
+f=$(find storage-test/cache -name '*.json.gz' | head -1)
+if [ -n "$f" ] && gzip -t "$f" 2>/dev/null; then echo "ok   cache compressed"; else echo "FAIL cache compressed"; FAIL=1; fi
+
+php tests/purge.php || FAIL=1
+
 rm -f /tmp/relay-body.$$ /tmp/relay-head.$$
 exit $FAIL

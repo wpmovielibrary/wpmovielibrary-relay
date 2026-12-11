@@ -18,8 +18,14 @@ final class Store {
 
 	public function __construct( $file ) {
 
+		// FTP clients may skip the empty storage directory
+		if ( ! is_dir( dirname( $file ) ) )
+			@mkdir( dirname( $file ), 0750, true );
+
 		$this->db = new PDO( 'sqlite:' . $file, null, null, [ PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION ] );
-		$this->db->exec( 'PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 3000;' );
+		// Default rollback journal: WAL needs shared memory, which network
+		// filesystems such as those of shared hostings do not provide
+		$this->db->exec( 'PRAGMA busy_timeout = 3000;' );
 		$this->db->exec(
 			'CREATE TABLE IF NOT EXISTS meta ( key TEXT PRIMARY KEY, value TEXT NOT NULL );
 			 CREATE TABLE IF NOT EXISTS ratelimit ( bucket TEXT PRIMARY KEY, expires INTEGER NOT NULL, hits INTEGER NOT NULL );
