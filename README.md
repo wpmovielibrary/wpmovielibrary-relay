@@ -56,6 +56,11 @@ well under it.
 
 ### Other servers
 
+Check that the PHP version used by the site has `pdo_sqlite`: HestiaCP and
+most panels do not install it (`apt install php8.x-sqlite3`, then restart
+`php8.x-fpm`). Without it the relay still serves TMDb data, but keeps no
+statistics and applies no rate limit; `/stats` with the right token says so.
+
 Apache uses `public/.htaccess`. With nginx:
 
 ```nginx

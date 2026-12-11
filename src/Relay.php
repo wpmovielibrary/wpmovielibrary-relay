@@ -171,8 +171,15 @@ final class Relay {
 		$token = $this->config['stats_token'];
 		$given = isset( $_GET['token'] ) && is_string( $_GET['token'] ) ? $_GET['token'] : '';
 
-		if ( '' === $token || ! hash_equals( $token, $given ) || ! $this->store ) {
+		if ( '' === $token || ! hash_equals( $token, $given ) ) {
 			$this->json( 404, self::error_json( 34, 'Not found.' ) );
+			return;
+		}
+
+		// Only shown with the right token: tell the operator why
+		if ( ! $this->store ) {
+			$detail = extension_loaded( 'pdo_sqlite' ) ? 'check that the storage directory is writable' : 'the pdo_sqlite PHP extension is missing';
+			$this->json( 503, self::error_json( 503, 'Statistics unavailable: ' . $detail . '.' ) );
 			return;
 		}
 
